@@ -29,6 +29,7 @@ def dequantize_gptq(
     qzeros: torch.Tensor,
     g_idx: torch.Tensor,
     group_size: int,
+    zero_adj: int = 1,
 ) -> torch.Tensor:
     """Dequantize GPTQ int4-packed weights to fp16.
 
@@ -38,11 +39,13 @@ def dequantize_gptq(
         qzeros: [num_groups, out_features/8] packed uint32
         g_idx: [in_features] int32 group index (empty tensor if no desc_act)
         group_size: number of input channels per quantization group
+        zero_adj: zero-point adjustment (1 for GPTQ v1 format, 0 for v2)
 
     Returns:
         [in_features, out_features] fp16 dequantized weight matrix
     """
-    return ops.dequantize_gptq(qweight, scales, qzeros, g_idx, group_size)
+    return ops.dequantize_gptq(qweight, scales, qzeros, g_idx, group_size,
+                               zero_adj)
 
 
 __all__ = [

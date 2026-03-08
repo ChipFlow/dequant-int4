@@ -76,6 +76,7 @@ kernel void dequantize_gptq_int4(
     constant     uint     &out_features  [[buffer(6)]],
     constant     uint     &group_size    [[buffer(7)]],
     constant     uint     &has_g_idx     [[buffer(8)]],
+    constant     uint     &zero_adj      [[buffer(9)]],
     uint gid [[thread_position_in_grid]])
 {
     uint total = in_features * out_features;
@@ -113,6 +114,8 @@ kernel void dequantize_gptq_int4(
     // Scale
     half scale = scales[group_idx * out_features + n];
 
-    // Dequantize: (weight - zero) * scale
-    output[k * out_features + n] = scale * (half(w_int4) - half(z_int4));
+    // Dequantize: (weight - (zero + adj)) * scale
+    // zero_adj is 1 for GPTQ v1 format (stored zeros are offset by -1),
+    // 0 for v2 format.
+    output[k * out_features + n] = scale * (half(w_int4) - half(z_int4 + zero_adj));
 }

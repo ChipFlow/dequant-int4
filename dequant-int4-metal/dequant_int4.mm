@@ -119,7 +119,7 @@ torch::Tensor dequantize_awq(torch::Tensor &qweight, torch::Tensor &scales,
 
 torch::Tensor dequantize_gptq(torch::Tensor &qweight, torch::Tensor &scales,
                                torch::Tensor &qzeros, torch::Tensor &g_idx,
-                               int64_t group_size) {
+                               int64_t group_size, int64_t zero_adj) {
   TORCH_CHECK(qweight.device().is_mps(), "qweight must be on MPS device");
   TORCH_CHECK(scales.device().is_mps(), "scales must be on MPS device");
   TORCH_CHECK(qzeros.device().is_mps(), "qzeros must be on MPS device");
@@ -187,10 +187,12 @@ torch::Tensor dequantize_gptq(torch::Tensor &qweight, torch::Tensor &scales,
       uint32_t out_f = static_cast<uint32_t>(out_features);
       uint32_t gs = static_cast<uint32_t>(group_size);
       uint32_t hg = has_g_idx ? 1 : 0;
+      uint32_t za = static_cast<uint32_t>(zero_adj);
       [enc setBytes:&in_f length:sizeof(uint32_t) atIndex:5];
       [enc setBytes:&out_f length:sizeof(uint32_t) atIndex:6];
       [enc setBytes:&gs length:sizeof(uint32_t) atIndex:7];
       [enc setBytes:&hg length:sizeof(uint32_t) atIndex:8];
+      [enc setBytes:&za length:sizeof(uint32_t) atIndex:9];
 
       // Dispatch
       NSUInteger threadGroupSize =

@@ -50,7 +50,7 @@ def ref_dequant_awq(qweight, scales, qzeros, group_size):
     return output
 
 
-def ref_dequant_gptq(qweight, scales, qzeros, g_idx, group_size):
+def ref_dequant_gptq(qweight, scales, qzeros, g_idx, group_size, zero_adj=0):
     """Reference GPTQ dequant in pure PyTorch."""
     out_features = qweight.shape[1]
     in_features = qweight.shape[0] * 8
@@ -83,7 +83,7 @@ def ref_dequant_gptq(qweight, scales, qzeros, g_idx, group_size):
             z_int4 = (packed_z >> zp_shift) & 0xF
 
             scale = scales[group_idx, n].float().item()
-            output[k, n] = scale * (w_int4 - z_int4)
+            output[k, n] = scale * (w_int4 - (z_int4 + zero_adj))
 
     return output
 
@@ -270,7 +270,7 @@ class TestAWQDequant:
 @pytest.mark.kernels_ci
 class TestGPTQDequant:
     def test_basic_identity(self, device):
-        """GPTQ dequant with scale=1, zero=0 should return original int4 values."""
+        """GPTQ dequant with scale=1, zero=0, zero_adj=0 returns int4 values."""
         import dequant_int4
 
         in_features = 16
@@ -296,14 +296,14 @@ class TestGPTQDequant:
         qzeros = pack_zeros_gptq(zeros_int4, out_features)
 
         result = dequant_int4.dequantize_gptq(
-            qweight, scales, qzeros, g_idx, group_size
+            qweight, scales, qzeros, g_idx, group_size, zero_adj=0
         )
 
         expected = weights_int4.to(torch.float16)
         torch.testing.assert_close(result, expected, atol=0, rtol=0)
 
     def test_with_scale_and_zero(self, device):
-        """GPTQ dequant with non-trivial scales and zeros."""
+        """GPTQ dequant with non-trivial scales and zeros (v2 format)."""
         import dequant_int4
 
         in_features = 32
@@ -330,9 +330,10 @@ class TestGPTQDequant:
         qzeros = pack_zeros_gptq(zeros_int4, out_features)
 
         result = dequant_int4.dequantize_gptq(
-            qweight, scales, qzeros, g_idx, group_size
+            qweight, scales, qzeros, g_idx, group_size, zero_adj=0
         )
-        expected = ref_dequant_gptq(qweight, scales, qzeros, g_idx, group_size)
+        expected = ref_dequant_gptq(qweight, scales, qzeros, g_idx, group_size,
+                                    zero_adj=0)
 
         torch.testing.assert_close(result, expected, atol=1e-3, rtol=1e-3)
 
@@ -369,9 +370,10 @@ class TestGPTQDequant:
         qzeros = pack_zeros_gptq(zeros_int4, out_features)
 
         result = dequant_int4.dequantize_gptq(
-            qweight, scales, qzeros, g_idx, group_size
+            qweight, scales, qzeros, g_idx, group_size, zero_adj=0
         )
-        expected = ref_dequant_gptq(qweight, scales, qzeros, g_idx, group_size)
+        expected = ref_dequant_gptq(qweight, scales, qzeros, g_idx, group_size,
+                                    zero_adj=0)
 
         torch.testing.assert_close(result, expected, atol=1e-3, rtol=1e-3)
 
@@ -403,8 +405,45 @@ class TestGPTQDequant:
         qzeros = pack_zeros_gptq(zeros_int4, out_features)
 
         result = dequant_int4.dequantize_gptq(
-            qweight, scales, qzeros, g_idx, group_size
+            qweight, scales, qzeros, g_idx, group_size, zero_adj=0
         )
-        expected = ref_dequant_gptq(qweight, scales, qzeros, g_idx, group_size)
+        expected = ref_dequant_gptq(qweight, scales, qzeros, g_idx, group_size,
+                                    zero_adj=0)
+
+        torch.testing.assert_close(result, expected, atol=1e-3, rtol=1e-3)
+
+    def test_v1_zero_offset(self, device):
+        """GPTQ v1 format: zero_adj=1 adds 1 to unpacked zero-points."""
+        import dequant_int4
+
+        in_features = 32
+        out_features = 16
+        group_size = 16
+
+        weights_int4 = torch.randint(
+            0, 16, (in_features, out_features), dtype=torch.int32, device=device
+        )
+        # Use non-zero zeros to verify the +1 offset matters
+        zeros_int4 = torch.full(
+            (in_features // group_size, out_features),
+            7,  # stored as 7, effective = 7 + 1 = 8 in v1
+            dtype=torch.int32,
+            device=device,
+        )
+        scales = torch.randn(
+            (in_features // group_size, out_features),
+            dtype=torch.float16,
+            device=device,
+        )
+        g_idx = torch.empty(0, dtype=torch.int32, device=device)
+
+        qweight = pack_gptq_int4(weights_int4, out_features)
+        qzeros = pack_zeros_gptq(zeros_int4, out_features)
+
+        result = dequant_int4.dequantize_gptq(
+            qweight, scales, qzeros, g_idx, group_size, zero_adj=1
+        )
+        expected = ref_dequant_gptq(qweight, scales, qzeros, g_idx, group_size,
+                                    zero_adj=1)
 
         torch.testing.assert_close(result, expected, atol=1e-3, rtol=1e-3)
