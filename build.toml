@@ -1,0 +1,17 @@
+[general]
+name = "dequant-int4"
+backends = ["metal"]
+
+[torch]
+src = [
+  "torch-ext/torch_binding.cpp",
+  "torch-ext/torch_binding.h",
+]
+
+[kernel.dequant_int4_metal]
+backend = "metal"
+src = [
+  "dequant-int4-metal/dequant_int4.mm",
+  "dequant-int4-metal/dequant_int4.metal",
+]
+depends = ["torch"]
