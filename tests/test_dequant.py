@@ -1,16 +1,9 @@
 """Unit tests for int4 dequantization kernels (AWQ and GPTQ formats)."""
-import platform
 
 import pytest
 import torch
 
-
-def get_device():
-    if platform.system() == "Darwin":
-        return torch.device("mps")
-    elif torch.cuda.is_available():
-        return torch.device("cuda")
-    return torch.device("cpu")
+from conftest import get_device, skip_if_no_metal
 
 
 # ── Pure PyTorch reference implementations ──
@@ -157,19 +150,14 @@ def pack_zeros_gptq(zeros_int4, out_features):
     return packed
 
 
-# ── Test fixtures ──
-
-
-@pytest.fixture
-def device():
-    return get_device()
-
-
 # ── AWQ Tests ──
 
 
 @pytest.mark.kernels_ci
 class TestAWQDequant:
+    def setup_method(self):
+        skip_if_no_metal()
+
     def test_basic_identity(self, device):
         """AWQ dequant with scale=1, zero=0 should return original int4 values."""
         import dequant_int4
@@ -269,6 +257,9 @@ class TestAWQDequant:
 
 @pytest.mark.kernels_ci
 class TestGPTQDequant:
+    def setup_method(self):
+        skip_if_no_metal()
+
     def test_basic_identity(self, device):
         """GPTQ dequant with scale=1, zero=0, zero_adj=0 returns int4 values."""
         import dequant_int4
